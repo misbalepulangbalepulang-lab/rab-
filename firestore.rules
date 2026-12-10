@@ -1,0 +1,589 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core identity and validation primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email == 'misbalepulangbalepulang@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isProjectOwner(projectId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/projects/$(projectId)) &&
+        get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid;
+    }
+
+    function isProjectMember(projectId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid));
+    }
+
+    function canAccessProject(projectId) {
+      return isAdmin() || isProjectOwner(projectId) || isProjectMember(projectId);
+    }
+
+    function canEditProject(projectId) {
+      return isAdmin() || isProjectOwner(projectId) || (
+        isProjectMember(projectId) &&
+        get(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)).data.role in ['ADMIN', 'PENGELOLA', 'PELAKSANA']
+      );
+    }
+
+    function canManageProject(projectId) {
+      return isAdmin() || isProjectOwner(projectId) || (
+        isProjectMember(projectId) &&
+        get(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)).data.role in ['ADMIN', 'PENGELOLA']
+      );
+    }
+
+    // Validation helpers
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'role']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'updatedAt']) &&
+        data.uid is string && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() <= 200 &&
+        data.role in ['ADMIN', 'PENGELOLA', 'PELAKSANA', 'VIEWER'] &&
+        (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'mode']) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'mode', 'projectType', 'location', 'village', 'district',
+          'regency', 'province', 'schoolName', 'nsm', 'npsn', 'foundation', 'ownerName',
+          'picName', 'headmaster', 'contractor', 'consultant', 'fiscalYear', 'fundingSource',
+          'budgetValue', 'startDate', 'targetEndDate', 'workerCount', 'notes', 'logoUrl',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.ownerId is string && data.ownerId.size() <= 128 &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+        data.mode in ['NEW', 'REHAB', 'REVITALIZATION'] &&
+        (!('budgetValue' in data) || (data.budgetValue is number && data.budgetValue >= 0)) &&
+        (!('workerCount' in data) || (data.workerCount is number && data.workerCount >= 0)) &&
+        (!('schoolName' in data) || (data.schoolName is string && data.schoolName.size() <= 200)) &&
+        (!('location' in data) || (data.location is string && data.location.size() <= 250)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000)) &&
+        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 200000));
+    }
+
+    function isValidSubDoc(data, projectId) {
+      return data.keys().hasAll(['id', 'projectId']) &&
+        isValidId(data.id) &&
+        data.projectId == projectId;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['uid', 'role']) &&
+        data.keys().hasOnly(['uid', 'email', 'role', 'addedAt']) &&
+        isValidId(data.uid) &&
+        data.role in ['ADMIN', 'PENGELOLA', 'PELAKSANA', 'VIEWER'] &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+        (!('addedAt' in data) || (data.addedAt is string && data.addedAt.size() <= 64));
+    }
+
+    function isValidBuilding(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'name']) &&
+        data.keys().hasOnly(['id', 'projectId', 'name', 'code', 'floors', 'yearBuilt', 'notes', 'updatedAt']) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 160;
+    }
+
+    function isValidRoom(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'buildingId', 'name', 'length', 'width', 'height']) &&
+        data.keys().hasOnly([
+          'id', 'projectId', 'buildingId', 'name', 'facilityType', 'length', 'width', 'height',
+          'area', 'volume', 'generalCondition', 'yearBuilt', 'notes', 'updatedAt'
+        ]) &&
+        isValidId(data.buildingId) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 160 &&
+        data.length is number && data.length >= 0 &&
+        data.width is number && data.width >= 0 &&
+        data.height is number && data.height >= 0;
+    }
+
+    function isValidExistingCondition(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'roomId']) &&
+        data.keys().hasOnly(['id', 'projectId', 'buildingId', 'roomId', 'summary', 'conditionRating', 'inspectionDate', 'inspector', 'notes', 'updatedAt']) &&
+        isValidId(data.roomId);
+    }
+
+    function isValidDamageAssessment(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'roomId', 'componentGroup', 'componentName', 'damagePercent', 'existingQty', 'rehabQty']) &&
+        data.keys().hasOnly([
+          'id', 'projectId', 'roomId', 'conditionId', 'componentGroup', 'componentName',
+          'conditionStatus', 'damagePercent', 'existingQty', 'rehabQty', 'newQty', 'unit',
+          'manualOverride', 'generateDemolition', 'workMode', 'notes', 'updatedAt'
+        ]) &&
+        isValidId(data.roomId) &&
+        data.componentGroup is string && data.componentGroup.size() <= 80 &&
+        data.componentName is string && data.componentName.size() <= 120 &&
+        data.damagePercent is number && data.damagePercent >= 0 && data.damagePercent <= 100 &&
+        data.existingQty is number && data.existingQty >= 0 &&
+        data.rehabQty is number && data.rehabQty >= 0;
+    }
+
+    function isValidPhoto(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'title', 'stage']) &&
+        data.keys().hasOnly(['id', 'projectId', 'roomId', 'assessmentId', 'stage', 'docNumber', 'title', 'photoDate', 'location', 'notes', 'imageUrl', 'updatedAt']) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+        data.stage in ['sebelum', 'detail', 'proses', 'selesai'] &&
+        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 400000));
+    }
+
+    function isValidWorkCategory(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'code', 'name']) &&
+        data.keys().hasOnly(['id', 'projectId', 'code', 'name', 'sortOrder']) &&
+        data.code is string && data.code.size() <= 20 &&
+        data.name is string && data.name.size() <= 120;
+    }
+
+    function isValidWorkItem(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'code', 'name', 'unit']) &&
+        data.keys().hasOnly(['id', 'projectId', 'categoryId', 'categoryCode', 'code', 'name', 'unit', 'isDemolition', 'isCustom', 'notes', 'updatedAt']) &&
+        data.code is string && data.code.size() <= 40 &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+        data.unit is string && data.unit.size() > 0 && data.unit.size() <= 32;
+    }
+
+    function isValidWorkCoefficient(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'workItemId', 'resourceType', 'resourceId', 'coefficient']) &&
+        data.keys().hasOnly(['id', 'projectId', 'workItemId', 'resourceType', 'resourceId', 'coefficient']) &&
+        data.resourceType in ['material', 'labor'] &&
+        data.coefficient is number && data.coefficient >= 0;
+    }
+
+    function isValidMaterial(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'code', 'name', 'unit']) &&
+        data.keys().hasOnly(['id', 'projectId', 'code', 'name', 'category', 'spec', 'unit', 'defaultPrice', 'supplierId', 'priceDate', 'notes', 'updatedAt']) &&
+        data.code is string && data.code.size() <= 40 &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 180 &&
+        data.unit is string && data.unit.size() > 0 && data.unit.size() <= 32;
+    }
+
+    function isValidMaterialPrice(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'materialId', 'price']) &&
+        data.keys().hasOnly(['id', 'projectId', 'materialId', 'supplierId', 'price', 'priceDate', 'notes']) &&
+        data.price is number && data.price >= 0;
+    }
+
+    function isValidLaborType(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'name', 'dailyRate']) &&
+        data.keys().hasOnly(['id', 'projectId', 'code', 'name', 'unit', 'dailyRate']) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 120 &&
+        data.dailyRate is number && data.dailyRate >= 0;
+    }
+
+    function isValidSupplier(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'name']) &&
+        data.keys().hasOnly(['id', 'projectId', 'name', 'address', 'phone', 'category', 'notes']) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 160;
+    }
+
+    function isValidRabItem(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'workItemId', 'volume', 'unit', 'totalPrice']) &&
+        data.keys().hasOnly([
+          'id', 'projectId', 'buildingId', 'roomId', 'assessmentId', 'workItemId', 'categoryCode',
+          'code', 'name', 'workType', 'isDemolition', 'volume', 'unit', 'materialUnitCost',
+          'laborUnitCost', 'unitPrice', 'totalPrice', 'manualVolume', 'notes', 'updatedAt'
+        ]) &&
+        data.volume is number && data.volume >= 0 &&
+        data.totalPrice is number && data.totalPrice >= 0;
+    }
+
+    function isValidWeeklyPlan(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'weekNumber', 'rabItemId', 'plannedVolume']) &&
+        data.keys().hasOnly(['id', 'projectId', 'weekNumber', 'startDate', 'endDate', 'rabItemId', 'plannedVolume', 'notes']) &&
+        data.weekNumber is number && data.weekNumber >= 1 &&
+        data.plannedVolume is number && data.plannedVolume >= 0;
+    }
+
+    function isValidMaterialRequirement(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'materialId', 'requiredQty']) &&
+        data.keys().hasOnly(['id', 'projectId', 'materialId', 'weekNumber', 'requiredQty', 'purchasedQty', 'usedQty', 'priority', 'supplierId']) &&
+        data.requiredQty is number && data.requiredQty >= 0;
+    }
+
+    function isValidPurchase(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'invoiceNumber', 'totalAmount']) &&
+        data.keys().hasOnly(['id', 'projectId', 'date', 'invoiceNumber', 'supplierId', 'paymentMethod', 'totalAmount', 'proofRef', 'photoUrl', 'notes', 'updatedAt']) &&
+        data.invoiceNumber is string && data.invoiceNumber.size() > 0 && data.invoiceNumber.size() <= 80 &&
+        data.totalAmount is number && data.totalAmount >= 0;
+    }
+
+    function isValidPurchaseItem(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'purchaseId', 'materialId', 'qty']) &&
+        data.keys().hasOnly(['id', 'projectId', 'purchaseId', 'materialId', 'qty', 'unit', 'unitPrice', 'totalPrice']) &&
+        data.qty is number && data.qty > 0;
+    }
+
+    function isValidInvoice(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'invoiceNumber', 'grandTotal']) &&
+        data.keys().hasOnly([
+          'id', 'projectId', 'invoiceNumber', 'date', 'storeName', 'storeAddress', 'buyerName',
+          'subtotal', 'discount', 'shipping', 'tax', 'grandTotal', 'status', 'supplierRep',
+          'receiverRep', 'notes', 'updatedAt'
+        ]) &&
+        data.invoiceNumber is string && data.invoiceNumber.size() > 0 && data.invoiceNumber.size() <= 80 &&
+        data.grandTotal is number && data.grandTotal >= 0;
+    }
+
+    function isValidInvoiceItem(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'invoiceId', 'qty']) &&
+        data.keys().hasOnly(['id', 'projectId', 'invoiceId', 'materialId', 'materialName', 'qty', 'unit', 'unitPrice', 'totalPrice']) &&
+        data.qty is number && data.qty > 0;
+    }
+
+    function isValidMaterialUsage(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'materialId', 'qty']) &&
+        data.keys().hasOnly(['id', 'projectId', 'date', 'materialId', 'roomId', 'qty', 'notes']) &&
+        data.qty is number && data.qty > 0;
+    }
+
+    function isValidProgress(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'rabItemId', 'actualVolume']) &&
+        data.keys().hasOnly(['id', 'projectId', 'rabItemId', 'date', 'targetVolume', 'actualVolume', 'percentage', 'photoRef', 'notes']) &&
+        data.actualVolume is number && data.actualVolume >= 0;
+    }
+
+    function isValidExpense(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'description', 'amount']) &&
+        data.keys().hasOnly(['id', 'projectId', 'date', 'category', 'description', 'amount', 'paymentMethod', 'invoiceNumber', 'rabItemId', 'notes']) &&
+        data.description is string && data.description.size() > 0 && data.description.size() <= 250 &&
+        data.amount is number && data.amount >= 0;
+    }
+
+    function isValidReceipt(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'receiptNumber', 'amount']) &&
+        data.keys().hasOnly(['id', 'projectId', 'receiptNumber', 'date', 'receivedFrom', 'amount', 'amountInWords', 'purpose', 'receiverName', 'payerName', 'notes']) &&
+        data.receiptNumber is string && data.receiptNumber.size() > 0 && data.receiptNumber.size() <= 80 &&
+        data.amount is number && data.amount >= 0;
+    }
+
+    function isValidSpjDocument(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'title', 'status']) &&
+        data.keys().hasOnly(['id', 'projectId', 'docType', 'title', 'docNumber', 'status', 'notes', 'updatedAt']) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 180 &&
+        data.status in ['belum_lengkap', 'sebagian', 'lengkap'];
+    }
+
+    function isValidProjectReport(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'reportType', 'title']) &&
+        data.keys().hasOnly(['id', 'projectId', 'reportType', 'title', 'generatedAt', 'createdBy', 'notes']) &&
+        data.reportType is string && data.reportType.size() <= 64 &&
+        data.title is string && data.title.size() <= 200;
+    }
+
+    function isValidAuditLog(data, projectId) {
+      return isValidSubDoc(data, projectId) &&
+        data.keys().hasAll(['id', 'projectId', 'action', 'timestamp']) &&
+        data.keys().hasOnly(['id', 'projectId', 'userId', 'userEmail', 'entityType', 'entityId', 'action', 'beforeSummary', 'afterSummary', 'timestamp']) &&
+        data.action is string && data.action.size() <= 40 &&
+        data.timestamp is string && data.timestamp.size() <= 64;
+    }
+
+    // Users collection (PII isolated to owner or admin)
+    match /users/{userId} {
+      allow get: if isVerified() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserProfile(incoming()) && incoming().uid == request.auth.uid &&
+        (incoming().role != 'ADMIN' || isBootstrapAdmin());
+      allow update: if isVerified() && isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        (isAdmin() || (request.auth.uid == userId && incoming().role == existing().role &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])));
+      allow delete: if isAdmin();
+    }
+
+    // Admins collection
+    match /admins/{adminId} {
+      allow get: if isVerified() && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Projects top-level collection
+    match /projects/{projectId} {
+      allow get: if isVerified() && isValidId(projectId) && canAccessProject(projectId);
+      allow list: if isVerified() && (isAdmin() || existing().ownerId == request.auth.uid);
+      allow create: if isVerified() && isValidId(projectId) && isValidProject(incoming()) &&
+        incoming().id == projectId && incoming().ownerId == request.auth.uid;
+      allow update: if isVerified() && isValidId(projectId) && isValidProject(incoming()) &&
+        incoming().id == existing().id && incoming().ownerId == existing().ownerId &&
+        canManageProject(projectId);
+      allow delete: if isVerified() && isValidId(projectId) && (isAdmin() || isProjectOwner(projectId));
+
+      match /members/{memberId} {
+        allow get: if canAccessProject(projectId) && isValidId(memberId);
+        allow list: if canAccessProject(projectId);
+        allow create: if canManageProject(projectId) && isValidId(memberId) && isValidMember(incoming());
+        allow update: if canManageProject(projectId) && isValidId(memberId) && isValidMember(incoming()) &&
+          incoming().uid == existing().uid;
+        allow delete: if canManageProject(projectId) && isValidId(memberId);
+      }
+
+      match /buildings/{buildingId} {
+        allow get: if canAccessProject(projectId) && isValidId(buildingId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(buildingId) && isValidBuilding(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(buildingId) && isValidBuilding(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(buildingId);
+      }
+
+      match /rooms/{roomId} {
+        allow get: if canAccessProject(projectId) && isValidId(roomId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(roomId) && isValidRoom(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(roomId) && isValidRoom(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(roomId);
+      }
+
+      match /existing_conditions/{conditionId} {
+        allow get: if canAccessProject(projectId) && isValidId(conditionId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(conditionId) && isValidExistingCondition(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(conditionId) && isValidExistingCondition(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(conditionId);
+      }
+
+      match /damage_assessments/{assessmentId} {
+        allow get: if canAccessProject(projectId) && isValidId(assessmentId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(assessmentId) && isValidDamageAssessment(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(assessmentId) && isValidDamageAssessment(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(assessmentId);
+      }
+
+      match /photos/{photoId} {
+        allow get: if canAccessProject(projectId) && isValidId(photoId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canEditProject(projectId) && isValidId(photoId) && isValidPhoto(incoming(), projectId);
+        allow update: if canEditProject(projectId) && isValidId(photoId) && isValidPhoto(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(photoId);
+      }
+
+      match /work_categories/{catId} {
+        allow get: if canAccessProject(projectId) && isValidId(catId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(catId) && isValidWorkCategory(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(catId) && isValidWorkCategory(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(catId);
+      }
+
+      match /work_items/{workItemId} {
+        allow get: if canAccessProject(projectId) && isValidId(workItemId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(workItemId) && isValidWorkItem(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(workItemId) && isValidWorkItem(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(workItemId);
+      }
+
+      match /work_coefficients/{coeffId} {
+        allow get: if canAccessProject(projectId) && isValidId(coeffId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(coeffId) && isValidWorkCoefficient(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(coeffId) && isValidWorkCoefficient(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(coeffId);
+      }
+
+      match /materials/{materialId} {
+        allow get: if canAccessProject(projectId) && isValidId(materialId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(materialId) && isValidMaterial(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(materialId) && isValidMaterial(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(materialId);
+      }
+
+      match /material_prices/{priceId} {
+        allow get: if canAccessProject(projectId) && isValidId(priceId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(priceId) && isValidMaterialPrice(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(priceId) && isValidMaterialPrice(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(priceId);
+      }
+
+      match /labor_types/{laborId} {
+        allow get: if canAccessProject(projectId) && isValidId(laborId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(laborId) && isValidLaborType(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(laborId) && isValidLaborType(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(laborId);
+      }
+
+      match /suppliers/{supplierId} {
+        allow get: if canAccessProject(projectId) && isValidId(supplierId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(supplierId) && isValidSupplier(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(supplierId) && isValidSupplier(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(supplierId);
+      }
+
+      match /rab_items/{rabItemId} {
+        allow get: if canAccessProject(projectId) && isValidId(rabItemId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(rabItemId) && isValidRabItem(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(rabItemId) && isValidRabItem(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(rabItemId);
+      }
+
+      match /weekly_plans/{planId} {
+        allow get: if canAccessProject(projectId) && isValidId(planId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(planId) && isValidWeeklyPlan(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(planId) && isValidWeeklyPlan(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(planId);
+      }
+
+      match /material_requirements/{reqId} {
+        allow get: if canAccessProject(projectId) && isValidId(reqId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(reqId) && isValidMaterialRequirement(incoming(), projectId);
+        allow update: if canEditProject(projectId) && isValidId(reqId) && isValidMaterialRequirement(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(reqId);
+      }
+
+      match /purchases/{purchaseId} {
+        allow get: if canAccessProject(projectId) && isValidId(purchaseId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(purchaseId) && isValidPurchase(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(purchaseId) && isValidPurchase(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(purchaseId);
+      }
+
+      match /purchase_items/{itemId} {
+        allow get: if canAccessProject(projectId) && isValidId(itemId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(itemId) && isValidPurchaseItem(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(itemId) && isValidPurchaseItem(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(itemId);
+      }
+
+      match /invoices/{invoiceId} {
+        allow get: if canAccessProject(projectId) && isValidId(invoiceId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(invoiceId) && isValidInvoice(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(invoiceId) && isValidInvoice(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(invoiceId);
+      }
+
+      match /invoice_items/{itemId} {
+        allow get: if canAccessProject(projectId) && isValidId(itemId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(itemId) && isValidInvoiceItem(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(itemId) && isValidInvoiceItem(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(itemId);
+      }
+
+      match /material_usage/{usageId} {
+        allow get: if canAccessProject(projectId) && isValidId(usageId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canEditProject(projectId) && isValidId(usageId) && isValidMaterialUsage(incoming(), projectId);
+        allow update: if canEditProject(projectId) && isValidId(usageId) && isValidMaterialUsage(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(usageId);
+      }
+
+      match /progress/{progressId} {
+        allow get: if canAccessProject(projectId) && isValidId(progressId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canEditProject(projectId) && isValidId(progressId) && isValidProgress(incoming(), projectId);
+        allow update: if canEditProject(projectId) && isValidId(progressId) && isValidProgress(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(progressId);
+      }
+
+      match /expenses/{expenseId} {
+        allow get: if canAccessProject(projectId) && isValidId(expenseId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(expenseId) && isValidExpense(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(expenseId) && isValidExpense(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(expenseId);
+      }
+
+      match /receipts/{receiptId} {
+        allow get: if canAccessProject(projectId) && isValidId(receiptId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(receiptId) && isValidReceipt(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(receiptId) && isValidReceipt(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(receiptId);
+      }
+
+      match /spj_documents/{docId} {
+        allow get: if canAccessProject(projectId) && isValidId(docId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(docId) && isValidSpjDocument(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(docId) && isValidSpjDocument(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(docId);
+      }
+
+      match /project_reports/{reportId} {
+        allow get: if canAccessProject(projectId) && isValidId(reportId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canManageProject(projectId) && isValidId(reportId) && isValidProjectReport(incoming(), projectId);
+        allow update: if canManageProject(projectId) && isValidId(reportId) && isValidProjectReport(incoming(), projectId) && incoming().projectId == existing().projectId;
+        allow delete: if canManageProject(projectId) && isValidId(reportId);
+      }
+
+      match /audit_logs/{logId} {
+        allow get: if canAccessProject(projectId) && isValidId(logId);
+        allow list: if canAccessProject(projectId) && existing().projectId == projectId;
+        allow create: if canEditProject(projectId) && isValidId(logId) && isValidAuditLog(incoming(), projectId);
+        allow update, delete: if false;
+      }
+    }
+  }
+}

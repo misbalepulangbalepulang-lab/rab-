@@ -1,0 +1,489 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Application user account with RBAC role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["ADMIN", "PENGELOLA", "PELAKSANA", "VIEWER"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Madrasah or general building construction/rehabilitation/revitalization project.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 200 },
+        "mode": { "type": "string", "enum": ["NEW", "REHAB", "REVITALIZATION"] },
+        "projectType": { "type": "string", "maxLength": 100 },
+        "location": { "type": "string", "maxLength": 250 },
+        "schoolName": { "type": "string", "maxLength": 200 },
+        "nsm": { "type": "string", "maxLength": 40 },
+        "npsn": { "type": "string", "maxLength": 40 },
+        "budgetValue": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "ownerId", "name", "mode"]
+    },
+    "Building": {
+      "title": "Building",
+      "description": "Building unit within a project.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "projectId", "name"]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "Room or facility unit with geometric dimensions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "buildingId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "facilityType": { "type": "string", "maxLength": 80 },
+        "length": { "type": "number" },
+        "width": { "type": "number" },
+        "height": { "type": "number" }
+      },
+      "required": ["id", "projectId", "buildingId", "name"]
+    },
+    "ExistingCondition": {
+      "title": "Existing Condition",
+      "description": "Overall survey record of an existing room or building.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "roomId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "projectId", "roomId"]
+    },
+    "DamageAssessment": {
+      "title": "Damage Assessment",
+      "description": "Component-level damage percentage and calculated rehab/new volumes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "roomId": { "type": "string", "maxLength": 128 },
+        "componentGroup": { "type": "string", "maxLength": 80 },
+        "componentName": { "type": "string", "maxLength": 120 },
+        "damagePercent": { "type": "number" },
+        "existingQty": { "type": "number" },
+        "rehabQty": { "type": "number" }
+      },
+      "required": ["id", "projectId", "roomId", "componentGroup", "componentName"]
+    },
+    "PhotoRecord": {
+      "title": "Photo Record",
+      "description": "Survey and progress documentation photo metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "stage": { "type": "string", "enum": ["sebelum", "detail", "proses", "selesai"] }
+      },
+      "required": ["id", "projectId", "title", "stage"]
+    },
+    "WorkCategory": {
+      "title": "Work Category",
+      "description": "RAB work group category (Persiapan through Pekerjaan Tambahan).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 20 },
+        "name": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["id", "projectId", "code", "name"]
+    },
+    "WorkItem": {
+      "title": "Work Item",
+      "description": "Unit price analysis work item (AHSP).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 200 },
+        "unit": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["id", "projectId", "code", "name", "unit"]
+    },
+    "WorkCoefficient": {
+      "title": "Work Coefficient",
+      "description": "Material or labor coefficient per unit of work item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "workItemId": { "type": "string", "maxLength": 128 },
+        "resourceType": { "type": "string", "enum": ["material", "labor"] },
+        "resourceId": { "type": "string", "maxLength": 128 },
+        "coefficient": { "type": "number" }
+      },
+      "required": ["id", "projectId", "workItemId", "resourceType", "resourceId", "coefficient"]
+    },
+    "Material": {
+      "title": "Material",
+      "description": "Project material catalog entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 180 },
+        "unit": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["id", "projectId", "code", "name", "unit"]
+    },
+    "MaterialPrice": {
+      "title": "Material Price",
+      "description": "Project-specific supplier price for a material.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "materialId": { "type": "string", "maxLength": 128 },
+        "price": { "type": "number" }
+      },
+      "required": ["id", "projectId", "materialId", "price"]
+    },
+    "LaborType": {
+      "title": "Labor Type",
+      "description": "Labor role and daily wage rate (OH).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "dailyRate": { "type": "number" }
+      },
+      "required": ["id", "projectId", "name", "dailyRate"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Building material store or vendor.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "projectId", "name"]
+    },
+    "RabItem": {
+      "title": "RAB Item",
+      "description": "Calculated budget line item tied to a room, assessment, and work item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "workItemId": { "type": "string", "maxLength": 128 },
+        "volume": { "type": "number" },
+        "totalPrice": { "type": "number" }
+      },
+      "required": ["id", "projectId", "workItemId", "volume"]
+    },
+    "WeeklyPlan": {
+      "title": "Weekly Plan",
+      "description": "Weekly execution schedule linking RAB items to week numbers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "weekNumber": { "type": "number" },
+        "rabItemId": { "type": "string", "maxLength": 128 },
+        "plannedVolume": { "type": "number" }
+      },
+      "required": ["id", "projectId", "weekNumber", "rabItemId"]
+    },
+    "MaterialRequirement": {
+      "title": "Material Requirement",
+      "description": "Aggregated material need and stock status per project/week.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "materialId": { "type": "string", "maxLength": 128 },
+        "requiredQty": { "type": "number" }
+      },
+      "required": ["id", "projectId", "materialId"]
+    },
+    "Purchase": {
+      "title": "Purchase",
+      "description": "Material purchase transaction header.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "maxLength": 80 },
+        "totalAmount": { "type": "number" }
+      },
+      "required": ["id", "projectId", "invoiceNumber"]
+    },
+    "PurchaseItem": {
+      "title": "Purchase Item",
+      "description": "Material line item inside a purchase transaction.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "purchaseId": { "type": "string", "maxLength": 128 },
+        "materialId": { "type": "string", "maxLength": 128 },
+        "qty": { "type": "number" }
+      },
+      "required": ["id", "projectId", "purchaseId", "materialId"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Generated supplier invoice / nota faktur.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "maxLength": 80 },
+        "grandTotal": { "type": "number" }
+      },
+      "required": ["id", "projectId", "invoiceNumber"]
+    },
+    "InvoiceItem": {
+      "title": "Invoice Item",
+      "description": "Line item on an invoice.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "qty": { "type": "number" }
+      },
+      "required": ["id", "projectId", "invoiceId"]
+    },
+    "MaterialUsage": {
+      "title": "Material Usage",
+      "description": "Site material consumption log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "materialId": { "type": "string", "maxLength": 128 },
+        "qty": { "type": "number" }
+      },
+      "required": ["id", "projectId", "materialId", "qty"]
+    },
+    "ProgressRecord": {
+      "title": "Progress Record",
+      "description": "Work execution progress entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "rabItemId": { "type": "string", "maxLength": 128 },
+        "actualVolume": { "type": "number" }
+      },
+      "required": ["id", "projectId", "rabItemId"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Actual project expenditure record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 250 },
+        "amount": { "type": "number" }
+      },
+      "required": ["id", "projectId", "description", "amount"]
+    },
+    "Receipt": {
+      "title": "Receipt",
+      "description": "Official kuitansi with automatic Indonesian terbilang.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "receiptNumber": { "type": "string", "maxLength": 80 },
+        "amount": { "type": "number" }
+      },
+      "required": ["id", "projectId", "receiptNumber", "amount"]
+    },
+    "SpjDocument": {
+      "title": "SPJ Document",
+      "description": "Accountability document checklist item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 180 },
+        "status": { "type": "string", "enum": ["belum_lengkap", "sebagian", "lengkap"] }
+      },
+      "required": ["id", "projectId", "title", "status"]
+    },
+    "ProjectReport": {
+      "title": "Project Report",
+      "description": "Generated report snapshot metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "reportType": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["id", "projectId", "reportType", "title"]
+    },
+    "AuditLog": {
+      "title": "Audit Log",
+      "description": "Change history record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 40 },
+        "timestamp": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "projectId", "action"]
+    },
+    "ProjectMember": {
+      "title": "Project Member",
+      "description": "Role assignment per project.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["ADMIN", "PENGELOLA", "PELAKSANA", "VIEWER"] }
+      },
+      "required": ["uid", "role"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles and RBAC roles."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Top-level projects owned by users."
+    },
+    "/projects/{projectId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/ProjectMember" },
+      "description": "Project-level RBAC members."
+    },
+    "/projects/{projectId}/buildings/{buildingId}": {
+      "schema": { "$ref": "#/entities/Building" },
+      "description": "Buildings in a project."
+    },
+    "/projects/{projectId}/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Rooms/facilities in a project."
+    },
+    "/projects/{projectId}/existing_conditions/{conditionId}": {
+      "schema": { "$ref": "#/entities/ExistingCondition" },
+      "description": "Existing condition survey headers."
+    },
+    "/projects/{projectId}/damage_assessments/{assessmentId}": {
+      "schema": { "$ref": "#/entities/DamageAssessment" },
+      "description": "Component damage assessments."
+    },
+    "/projects/{projectId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/PhotoRecord" },
+      "description": "Documentation photos."
+    },
+    "/projects/{projectId}/work_categories/{catId}": {
+      "schema": { "$ref": "#/entities/WorkCategory" },
+      "description": "Work categories."
+    },
+    "/projects/{projectId}/work_items/{workItemId}": {
+      "schema": { "$ref": "#/entities/WorkItem" },
+      "description": "AHSP work items."
+    },
+    "/projects/{projectId}/work_coefficients/{coeffId}": {
+      "schema": { "$ref": "#/entities/WorkCoefficient" },
+      "description": "AHSP coefficients."
+    },
+    "/projects/{projectId}/materials/{materialId}": {
+      "schema": { "$ref": "#/entities/Material" },
+      "description": "Materials catalog."
+    },
+    "/projects/{projectId}/material_prices/{priceId}": {
+      "schema": { "$ref": "#/entities/MaterialPrice" },
+      "description": "Material unit prices."
+    },
+    "/projects/{projectId}/labor_types/{laborId}": {
+      "schema": { "$ref": "#/entities/LaborType" },
+      "description": "Labor types and rates."
+    },
+    "/projects/{projectId}/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Material suppliers."
+    },
+    "/projects/{projectId}/rab_items/{rabItemId}": {
+      "schema": { "$ref": "#/entities/RabItem" },
+      "description": "RAB items."
+    },
+    "/projects/{projectId}/weekly_plans/{planId}": {
+      "schema": { "$ref": "#/entities/WeeklyPlan" },
+      "description": "Weekly execution plans."
+    },
+    "/projects/{projectId}/material_requirements/{reqId}": {
+      "schema": { "$ref": "#/entities/MaterialRequirement" },
+      "description": "Material requirements."
+    },
+    "/projects/{projectId}/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/Purchase" },
+      "description": "Material purchases."
+    },
+    "/projects/{projectId}/purchase_items/{itemId}": {
+      "schema": { "$ref": "#/entities/PurchaseItem" },
+      "description": "Purchase line items."
+    },
+    "/projects/{projectId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Invoices / Nota."
+    },
+    "/projects/{projectId}/invoice_items/{itemId}": {
+      "schema": { "$ref": "#/entities/InvoiceItem" },
+      "description": "Invoice line items."
+    },
+    "/projects/{projectId}/material_usage/{usageId}": {
+      "schema": { "$ref": "#/entities/MaterialUsage" },
+      "description": "Material usage logs."
+    },
+    "/projects/{projectId}/progress/{progressId}": {
+      "schema": { "$ref": "#/entities/ProgressRecord" },
+      "description": "Work progress records."
+    },
+    "/projects/{projectId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Budget realization expenses."
+    },
+    "/projects/{projectId}/receipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/Receipt" },
+      "description": "Official kuitansi receipts."
+    },
+    "/projects/{projectId}/spj_documents/{docId}": {
+      "schema": { "$ref": "#/entities/SpjDocument" },
+      "description": "SPJ checklist items."
+    },
+    "/projects/{projectId}/project_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ProjectReport" },
+      "description": "Generated report snapshots."
+    },
+    "/projects/{projectId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Project audit logs."
+    }
+  }
+}

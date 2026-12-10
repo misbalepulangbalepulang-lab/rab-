@@ -1,0 +1,6 @@
+{
+  "name": "RAB Revitalisasi Madrasah",
+  "description": "Sistem RAB, Survey Kerusakan, Material, Upah, Pembelian, Progres, dan SPJ Proyek Rehabilitasi & Revitalisasi Madrasah.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
